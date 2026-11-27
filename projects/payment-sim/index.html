@@ -1,0 +1,377 @@
+<!doctype html>
+<html lang="en" data-theme="dark" data-accent="teal">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PayFlow Simulator · Sreevatsav Mourila</title>
+<meta name="description" content="Interactive simulation of payment retries, timeouts and Redis idempotency keys. See why naive retries double-charge customers.">
+<script src="../../assets/js/theme.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../assets/css/tokens.css">
+<link rel="stylesheet" href="../../assets/css/demo.css">
+<link rel="icon" href="../../assets/img/favicon.svg" type="image/svg+xml">
+<style>
+.sim{display:grid;grid-template-columns:300px 1fr;gap:18px;align-items:start}
+.ctrl{display:grid;gap:4px}
+.ctrl hr{border:none;border-top:1px solid var(--line);margin:10px 0}
+.presets{display:grid;gap:8px;margin-bottom:6px}
+.presets .chip{text-align:left;border-radius:10px;padding:10px 12px}
+.presets .chip small{display:block;font-family:var(--sans);opacity:.75;font-size:12px;margin-top:2px}
+.stage{position:relative;background:var(--bg2);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden}
+canvas{display:block;width:100%;height:340px}
+.stage-ctl{position:absolute;top:12px;right:12px;display:flex;gap:8px}
+.metrics{display:grid;grid-template-columns:repeat(6,1fr);gap:10px;margin:14px 0}
+.metric .v{font-size:22px}
+.below{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+#log{height:260px}
+.cmp{width:100%;border-collapse:collapse;font-size:13.5px}
+.cmp th,.cmp td{padding:9px 8px;border-bottom:1px solid var(--line);text-align:right}
+.cmp th:first-child,.cmp td:first-child{text-align:left}
+.cmp th{color:var(--muted);font-weight:500;font-size:12px}
+.cmp td{font-family:var(--mono);font-size:12.5px}
+.cmp td:first-child{font-family:var(--sans);font-size:13.5px}
+.cmp tr.best td{color:var(--text)}
+.cmp .g{color:var(--ok)}.cmp .r{color:var(--bad)}
+.legend-row{display:flex;flex-wrap:wrap;gap:14px;font-size:12.5px;color:var(--muted);padding:10px 14px;border-top:1px solid var(--line)}
+.legend-row i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:-1px}
+@media (max-width:1050px){.sim,.below{grid-template-columns:1fr}.metrics{grid-template-columns:repeat(3,1fr)}}
+@media (max-width:520px){.metrics{grid-template-columns:repeat(2,1fr)}canvas{height:260px}}
+</style>
+</head>
+<body>
+<header class="d-top"><div class="wrap">
+  <a class="d-back" href="../../#lab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M11 18l-6-6 6-6"/></svg>Portfolio</a>
+  <div class="d-title">💳 PayFlow Simulator</div>
+  <button class="d-theme" id="dTheme" aria-label="Toggle theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></button>
+</div></header>
+
+<main class="wrap">
+  <div class="d-hero">
+    <div class="eyebrow">Distributed systems · reliability · idempotency</div>
+    <h1>Retries are easy. <span style="color:var(--accent)">Exactly-once</span> is not.</h1>
+    <p>Networks drop requests and responses. If a client times out and retries, did the first payment go through? Without an <b>idempotency key</b>, every retry can turn into another charge. Turn on failures below and compare strategies to see how a <b>Redis-backed idempotency layer</b> keeps retries safe.</p>
+    <div class="note"><b>Context</b><span>At Wibmo (PayU) I shipped a Redis-backed UPI payment service that improved transaction reliability by 40%. This is a teaching simulator of the general pattern, not production code.</span></div>
+  </div>
+
+  <div class="sim">
+    <div class="panel ctrl">
+      <h3>Strategy</h3>
+      <div class="presets" id="presets">
+        <button class="chip" data-p="naive">① No retries<small>Timeouts become failed payments</small></button>
+        <button class="chip" data-p="retry">② Retries only<small>Higher success, but risk of double charges</small></button>
+        <button class="chip on" data-p="idem">③ Retries + idempotency keys<small>Safe retries backed by Redis</small></button>
+      </div>
+      <label class="switch">Client retries (exp. backoff)<input type="checkbox" id="cRetry" checked></label>
+      <label class="switch">Idempotency keys (Redis)<input type="checkbox" id="cIdem" checked></label>
+      <hr>
+      <div class="range"><div class="rl">Request loss (gateway → bank)<b id="vP1">15%</b></div><input type="range" id="cP1" min="0" max="50" value="15"></div>
+      <div class="range"><div class="rl">Response loss (gateway → client)<b id="vP2">15%</b></div><input type="range" id="cP2" min="0" max="50" value="15"></div>
+      <div class="range"><div class="rl">Traffic (payments / sec)<b id="vRate">1.5</b></div><input type="range" id="cRate" min="2" max="40" value="15"></div>
+      <div class="range"><div class="rl">Simulation speed<b id="vSpeed">1×</b></div><input type="range" id="cSpeed" min="1" max="8" value="2"></div>
+    </div>
+
+    <div>
+      <div class="stage">
+        <canvas id="cv" aria-label="Animated payment pipeline: client, gateway with Redis, and bank"></canvas>
+        <div class="stage-ctl"><button class="btn ghost sm" id="play">⏸ Pause</button><button class="btn ghost sm" id="reset">↺ Reset</button></div>
+        <div class="legend-row">
+          <span><i style="background:var(--accent2)"></i>request</span>
+          <span><i style="background:var(--warm)"></i>retry</span>
+          <span><i style="background:var(--ok)"></i>response</span>
+          <span><i style="background:var(--info)"></i>served from Redis</span>
+          <span><i style="background:var(--bad)"></i>lost in network</span>
+        </div>
+      </div>
+      <div class="metrics">
+        <div class="metric ok"><div class="v" id="mOk">—</div><div class="l">Success rate</div></div>
+        <div class="metric"><div class="v" id="mFail">0</div><div class="l">Failed payments</div></div>
+        <div class="metric bad"><div class="v" id="mDup">0</div><div class="l">Double-charged customers</div></div>
+        <div class="metric warn"><div class="v" id="mGhost">0</div><div class="l">Charged but shown "failed"</div></div>
+        <div class="metric acc"><div class="v" id="mHit">0</div><div class="l">Redis hits (deduped)</div></div>
+        <div class="metric"><div class="v" id="mP95">—</div><div class="l">p95 latency</div></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="below">
+    <div class="panel"><h3>Event log <small>live</small></h3><div class="log" id="log" role="log" aria-live="off"></div></div>
+    <div class="panel">
+      <h3>Head-to-head: 5,000 payments <small>same seed, same failures</small></h3>
+      <p style="font-size:13.5px;color:var(--muted);margin:-6px 0 12px">Runs the same discrete-event engine without animation, using the loss rates on the left.</p>
+      <button class="btn primary sm" id="batch">▶ Run comparison</button>
+      <div style="overflow-x:auto;margin-top:14px"><table class="cmp" id="cmp"><thead><tr><th>Strategy</th><th>Success</th><th>Failed</th><th>Double-charged</th><th>Ghost charges</th><th>p95</th></tr></thead><tbody><tr><td colspan="6" style="text-align:center;color:var(--dim);font-family:var(--sans)">Click "Run comparison"</td></tr></tbody></table></div>
+    </div>
+  </div>
+
+  <details class="how panel">
+    <summary>How the simulation works</summary>
+    <div class="hw">
+      <p><b>Discrete-event engine.</b> Every hop (client→gateway→bank→gateway→client) is an event on a time-ordered queue. The animated view advances the clock each frame, and the comparison table drains the queue at once. Both use the same code and a seeded PRNG (<code>mulberry32</code>), so all three strategies face identical failures.</p>
+      <p><b>Failure model.</b> Requests can be lost before the bank, so nothing is charged. Responses can be lost after the bank charged, which is the dangerous case. The client times out after 2s and, if retries are on, backs off exponentially (<code>300ms·2ⁿ + jitter</code>) for up to 3 retries.</p>
+      <p><b>Idempotency.</b> Each payment carries a key. The gateway does a <code>SET key PENDING NX PX 1500</code>-style lock in Redis, forwards to the bank, and stores the final result under the key. A retry with the same key gets the stored result back instead of reaching the bank again. If the key is still pending, it gets a <code>409 in-progress</code> and backs off.</p>
+      <p><b>Ghost charges</b> are payments where the bank charged the customer but the client gave up and showed "failed". This is the case that generates support tickets, and the reason payment systems need idempotent APIs plus reconciliation.</p>
+    </div>
+  </details>
+  <div class="d-foot">Built by <a href="../../">Sreevatsav Mourila</a> · press <span class="kbd">T</span> to toggle theme</div>
+</main>
+
+<script src="../../assets/js/demo.js"></script>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  /* ---------- seeded RNG ---------- */
+  const mulberry32 = a => () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+
+  const HOP = 260, TIMEOUT = 2000, MAX_RETRY = 3, LOCK_TTL = 1500;
+
+  /* ---------- engine ---------- */
+  class Sim {
+    constructor(cfg, seed = 42, opts = {}) {
+      this.cfg = cfg; this.rng = mulberry32(seed); this.t = 0; this.q = []; this.seq = 0;
+      this.txns = []; this.packets = []; this.redis = new Map(); this.onLog = opts.onLog || null;
+      this.st = { success: 0, failed: 0, dup: 0, ghost: 0, hits: 0, lat: [], charges: 0, attempts: 0 };
+      this.flash = { bank: 0, bankBad: 0, redis: 0 };
+    }
+    at(dt, fn) {
+      const e = { t: this.t + dt, s: this.seq++, fn };
+      let lo = 0, hi = this.q.length;
+      while (lo < hi) { const m = (lo + hi) >> 1; const x = this.q[m]; if (x.t < e.t || (x.t === e.t && x.s < e.s)) lo = m + 1; else hi = m; }
+      this.q.splice(lo, 0, e);
+    }
+    advance(to) { while (this.q.length && this.q[0].t <= to) { const e = this.q.shift(); this.t = e.t; e.fn(); } this.t = Math.max(this.t, to); }
+    drain() { while (this.q.length) { const e = this.q.shift(); this.t = e.t; e.fn(); } }
+    log(cls, msg) { if (this.onLog) this.onLog(this.t, cls, msg); }
+    pkt(seg, kind, txn, drop) {
+      const p = { seg, kind, id: txn.id, t0: this.t, dur: HOP, drop: drop ? 0.25 + this.rng() * 0.5 : null };
+      if (this.onLog) this.packets.push(p);
+      return p;
+    }
+    newTxn() {
+      const txn = { id: 'TX-' + String(this.txns.length + 1).padStart(4, '0'), key: 'idem:' + Math.floor(this.rng() * 1e9).toString(36), attempts: 0, charges: 0, status: 'pending', t0: this.t, gotSuccess: false };
+      this.txns.push(txn); this.send(txn);
+    }
+    send(txn) {
+      txn.attempts++; this.st.attempts++;
+      const a = { n: txn.attempts, done: false };
+      this.pkt(0, a.n > 1 ? 'retry' : 'req', txn);
+      if (a.n > 1) this.log('warn', `${txn.id} retry #${a.n - 1} (same key ${this.cfg.idem ? txn.key.slice(0, 10) + '…' : 'none'})`);
+      this.at(HOP, () => this.gateway(txn, a));
+      this.at(TIMEOUT, () => this.timeout(txn, a));
+    }
+    gateway(txn, a) {
+      if (this.cfg.idem) {
+        const r = this.redis.get(txn.key);
+        if (r && r.state === 'done') { this.st.hits++; this.flash.redis = this.t; this.log('acc', `${txn.id} key hit in Redis → cached result, bank not called`); return this.reply(txn, a, 'cache'); }
+        if (r && r.state === 'pending' && this.t - r.t < LOCK_TTL) { this.log('dim', `${txn.id} key PENDING → 409 in-progress`); return this.reply(txn, a, 'busy'); }
+        this.redis.set(txn.key, { state: 'pending', t: this.t });
+      }
+      const lost = this.rng() < this.cfg.p1;
+      const p = this.pkt(1, a.n > 1 ? 'retry' : 'req', txn, lost);
+      if (lost) { this.at(HOP * p.drop, () => this.log('bad', `${txn.id} request lost before bank`)); return; }
+      this.at(HOP, () => this.bank(txn, a));
+    }
+    bank(txn, a) {
+      txn.charges++; this.st.charges++; this.flash.bank = this.t;
+      if (txn.charges === 2) { this.st.dup++; this.flash.bankBad = this.t; this.log('bad', `${txn.id} ⚠ DUPLICATE CHARGE: customer billed twice`); }
+      else if (txn.charges > 2) { this.flash.bankBad = this.t; this.log('bad', `${txn.id} ⚠ charged ${txn.charges}×`); }
+      this.at(180 + this.rng() * 220, () => {
+        this.pkt(2, 'resp', txn);
+        this.at(HOP, () => {
+          if (this.cfg.idem) this.redis.set(txn.key, { state: 'done', t: this.t });
+          this.reply(txn, a, 'resp');
+        });
+      });
+    }
+    reply(txn, a, kind) {
+      const lost = this.rng() < this.cfg.p2;
+      const p = this.pkt(3, kind, txn, lost);
+      if (lost) { this.at(HOP * p.drop, () => this.log('bad', `${txn.id} response lost on the way back`)); return; }
+      this.at(HOP, () => this.client(txn, a, kind));
+    }
+    client(txn, a, kind) {
+      if (a.done) return;
+      a.done = true;
+      if (kind === 'busy') return this.retry(txn);
+      if (txn.status === 'pending') {
+        txn.status = 'success'; this.st.success++; this.st.lat.push(this.t - txn.t0);
+        this.log('ok', `${txn.id} ✓ success after ${a.n} attempt${a.n > 1 ? 's' : ''} (${Math.round(this.t - txn.t0)}ms)`);
+      }
+    }
+    timeout(txn, a) {
+      if (a.done || txn.status !== 'pending') return;
+      a.done = true;
+      this.log('warn', `${txn.id} attempt ${a.n} timed out after ${TIMEOUT}ms`);
+      this.retry(txn);
+    }
+    retry(txn) {
+      if (txn.status !== 'pending') return;
+      if (this.cfg.retry && txn.attempts <= MAX_RETRY) {
+        const back = 300 * Math.pow(2, txn.attempts - 1) + this.rng() * 150;
+        this.at(back, () => { if (txn.status === 'pending') this.send(txn); });
+      } else {
+        txn.status = 'failed'; this.st.failed++;
+        this.log('bad', `${txn.id} ✗ gave up after ${txn.attempts} attempt${txn.attempts > 1 ? 's' : ''}`);
+      }
+    }
+    summary() {
+      const ghost = this.txns.filter(t => t.status === 'failed' && t.charges > 0).length;
+      const done = this.st.success + this.st.failed;
+      const l = this.st.lat.slice().sort((a, b) => a - b);
+      return { ...this.st, ghost, done, rate: done ? this.st.success / done : null, p95: l.length ? l[Math.floor(l.length * .95)] : null };
+    }
+  }
+
+  /* ---------- UI state ---------- */
+  const cfg = { retry: true, idem: true, p1: .15, p2: .15, rate: 1.5 };
+  let speed = 1, sim, running = true, nextArrival = 0, last = performance.now();
+  const PRESETS = { naive: { retry: false, idem: false }, retry: { retry: true, idem: false }, idem: { retry: true, idem: true } };
+
+  const logEl = $('log');
+  const onLog = (t, cls, msg) => {
+    const d = document.createElement('div');
+    d.innerHTML = `<span class="dim">${(t / 1000).toFixed(1).padStart(6, ' ')}s</span> <span class="${cls}">${window.dEsc(msg)}</span>`;
+    logEl.prepend(d);
+    while (logEl.childElementCount > 80) logEl.lastChild.remove();
+  };
+
+  function reset() {
+    sim = new Sim(cfg, (Math.random() * 1e9) | 0, { onLog });
+    logEl.innerHTML = ''; nextArrival = 300;
+    onLog(0, 'dim', `config: retries=${cfg.retry ? 'on' : 'off'} idempotency=${cfg.idem ? 'on' : 'off'} reqLoss=${Math.round(cfg.p1 * 100)}% respLoss=${Math.round(cfg.p2 * 100)}%`);
+    updateMetrics();
+  }
+
+  function syncUI() {
+    $('cRetry').checked = cfg.retry; $('cIdem').checked = cfg.idem;
+    const match = Object.entries(PRESETS).find(([, v]) => v.retry === cfg.retry && v.idem === cfg.idem);
+    [...$('presets').children].forEach(b => b.classList.toggle('on', match && b.dataset.p === match[0]));
+    $('vP1').textContent = Math.round(cfg.p1 * 100) + '%';
+    $('vP2').textContent = Math.round(cfg.p2 * 100) + '%';
+    $('vRate').textContent = cfg.rate.toFixed(1);
+    $('vSpeed').textContent = speed + '×';
+  }
+  $('presets').addEventListener('click', e => { const b = e.target.closest('.chip'); if (!b) return; Object.assign(cfg, PRESETS[b.dataset.p]); syncUI(); reset(); });
+  $('cRetry').addEventListener('change', e => { cfg.retry = e.target.checked; syncUI(); reset(); });
+  $('cIdem').addEventListener('change', e => { cfg.idem = e.target.checked; syncUI(); reset(); });
+  $('cP1').addEventListener('input', e => { cfg.p1 = e.target.value / 100; syncUI(); });
+  $('cP2').addEventListener('input', e => { cfg.p2 = e.target.value / 100; syncUI(); });
+  $('cRate').addEventListener('input', e => { cfg.rate = e.target.value / 10; syncUI(); });
+  $('cSpeed').addEventListener('input', e => { speed = +(e.target.value / 2).toFixed(1); syncUI(); });
+  $('play').addEventListener('click', () => { running = !running; $('play').textContent = running ? '⏸ Pause' : '▶ Play'; last = performance.now(); });
+  $('reset').addEventListener('click', reset);
+
+  const fmtMs = v => v == null ? '—' : v >= 1000 ? (v / 1000).toFixed(2) + 's' : Math.round(v) + 'ms';
+  function updateMetrics() {
+    const s = sim.summary();
+    $('mOk').textContent = s.rate == null ? '—' : (s.rate * 100).toFixed(1) + '%';
+    $('mFail').textContent = s.failed; $('mDup').textContent = s.dup; $('mGhost').textContent = s.ghost;
+    $('mHit').textContent = s.hits; $('mP95').textContent = fmtMs(s.p95);
+  }
+
+  /* ---------- canvas ---------- */
+  const cv = $('cv'), ctx = cv.getContext('2d');
+  let W = 0, H = 0, C = {};
+  const readColors = () => { const g = n => window.SMTheme.css(n); C = { accent: g('--accent'), accent2: g('--accent2'), ok: g('--ok'), bad: g('--bad'), warm: g('--warm'), info: g('--info'), line: g('--line2'), card: g('--card'), text: g('--text'), muted: g('--muted'), dim: g('--dim') }; };
+  const resize = () => { const r = cv.getBoundingClientRect(), dpr = Math.min(devicePixelRatio || 1, 2); W = r.width; H = r.height; cv.width = W * dpr; cv.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0); };
+  addEventListener('resize', resize); addEventListener('themechange', readColors);
+
+  const rr = (x, y, w, h, r) => { ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x, y, w, h, r) : ctx.rect(x, y, w, h); };
+  function node(x, label, sub, glow, bad) {
+    const w = Math.min(130, W * .2), h = H * .42, y = H * .2;
+    ctx.save();
+    if (glow) { ctx.shadowColor = bad ? C.bad : C.accent; ctx.shadowBlur = 24 * glow; }
+    rr(x - w / 2, y, w, h, 14); ctx.fillStyle = C.card; ctx.fill();
+    ctx.lineWidth = 1.5; ctx.strokeStyle = glow ? (bad ? C.bad : C.accent) : C.line; ctx.stroke();
+    ctx.restore();
+    ctx.fillStyle = C.text; ctx.font = `600 ${W < 500 ? 12 : 14}px "Space Grotesk",sans-serif`; ctx.textAlign = 'center';
+    ctx.fillText(label, x, y + h / 2 - 2);
+    ctx.fillStyle = C.muted; ctx.font = `${W < 500 ? 10 : 11.5}px "JetBrains Mono",monospace`;
+    ctx.fillText(sub, x, y + h / 2 + 16);
+  }
+  const X = () => [W * .12, W * .5, W * .88];
+  const laneY = seg => seg < 2 ? H * .32 : H * .5;
+  function draw() {
+    ctx.clearRect(0, 0, W, H);
+    const [xc, xg, xb] = X(), now = sim.t;
+    // lanes
+    ctx.setLineDash([4, 6]); ctx.strokeStyle = C.line; ctx.lineWidth = 1;
+    [H * .32, H * .5].forEach(y => { ctx.beginPath(); ctx.moveTo(xc, y); ctx.lineTo(xb, y); ctx.stroke(); });
+    ctx.setLineDash([]);
+    ctx.fillStyle = C.dim; ctx.font = '10.5px "JetBrains Mono",monospace'; ctx.textAlign = 'center';
+    ctx.fillText('request →', (xc + xg) / 2, H * .32 - 10); ctx.fillText('← response', (xc + xg) / 2, H * .5 + 20);
+    const fb = Math.max(0, 1 - (now - sim.flash.bank) / 500), fbb = Math.max(0, 1 - (now - sim.flash.bankBad) / 900);
+    node(xc, 'Client', `${sim.st.success} ✓  ${sim.st.failed} ✗`, 0);
+    node(xg, 'Gateway', cfg.idem ? 'idempotency on' : 'no idempotency', 0);
+    node(xb, 'Bank', `${sim.st.charges} charges`, Math.max(fb * .6, fbb), fbb > 0);
+    // redis
+    if (cfg.idem) {
+      const fr = Math.max(0, 1 - (now - sim.flash.redis) / 600);
+      const w = Math.min(130, W * .2), y = H * .72;
+      ctx.save(); if (fr) { ctx.shadowColor = C.info; ctx.shadowBlur = 20 * fr; }
+      rr(xg - w / 2, y, w, H * .17, 10); ctx.fillStyle = C.card; ctx.fill(); ctx.strokeStyle = fr ? C.info : C.line; ctx.lineWidth = 1.5; ctx.stroke(); ctx.restore();
+      ctx.fillStyle = C.text; ctx.font = `600 ${W < 500 ? 11 : 12.5}px "Space Grotesk",sans-serif`; ctx.fillText('Redis', xg, y + H * .075);
+      ctx.fillStyle = C.muted; ctx.font = '10.5px "JetBrains Mono",monospace'; ctx.fillText(`${sim.redis.size} keys · ${sim.st.hits} hits`, xg, y + H * .135);
+      ctx.strokeStyle = C.line; ctx.beginPath(); ctx.moveTo(xg, H * .62); ctx.lineTo(xg, y); ctx.stroke();
+    }
+    // packets
+    const segs = [[xc, xg], [xg, xb], [xb, xg], [xg, xc]];
+    const col = { req: C.accent2, retry: C.warm, resp: C.ok, cache: C.info, busy: C.dim };
+    sim.packets = sim.packets.filter(p => {
+      const f = (now - p.t0) / p.dur;
+      const end = p.drop != null ? p.drop : 1;
+      if (f >= end + (p.drop != null ? 1.6 : 0)) return false;
+      if (f < 0) return true;
+      const [a, b] = segs[p.seg], y = laneY(p.seg);
+      const ff = Math.min(f, end), x = a + (b - a) * ff;
+      if (p.drop != null && f >= end) {
+        const k = 1 - (f - end) / 1.6;
+        ctx.globalAlpha = Math.max(k, 0); ctx.strokeStyle = C.bad; ctx.lineWidth = 2.5;
+        ctx.beginPath(); ctx.moveTo(x - 6, y - 6); ctx.lineTo(x + 6, y + 6); ctx.moveTo(x + 6, y - 6); ctx.lineTo(x - 6, y + 6); ctx.stroke();
+        ctx.globalAlpha = 1; return true;
+      }
+      ctx.beginPath(); ctx.arc(x, y, 5.5, 0, Math.PI * 2); ctx.fillStyle = col[p.kind] || C.accent;
+      ctx.shadowColor = ctx.fillStyle; ctx.shadowBlur = 10; ctx.fill(); ctx.shadowBlur = 0;
+      return true;
+    });
+  }
+
+  let metricTick = 0;
+  function loop(n) {
+    const dt = Math.min(n - last, 100); last = n;
+    if (running) {
+      const to = sim.t + dt * speed;
+      while (nextArrival <= to) { sim.advance(nextArrival); sim.newTxn(); nextArrival += -Math.log(1 - Math.random()) * 1000 / cfg.rate; }
+      sim.advance(to);
+      if ((metricTick += dt) > 250) { metricTick = 0; updateMetrics(); }
+    }
+    draw();
+    requestAnimationFrame(loop);
+  }
+
+  /* ---------- batch comparison ---------- */
+  function batchRun(c, seed, n = 5000) {
+    const s = new Sim(c, seed); const r = mulberry32(seed ^ 0x9e3779b9); let t = 0;
+    for (let i = 0; i < n; i++) { t += -Math.log(1 - r()) * 1000 / 20; s.at(t, () => s.newTxn()); }
+    s.drain(); return s.summary();
+  }
+  $('batch').addEventListener('click', () => {
+    const btn = $('batch'); btn.disabled = true; btn.textContent = 'Running…';
+    setTimeout(() => {
+      const seed = (Math.random() * 1e9) | 0, base = { p1: cfg.p1, p2: cfg.p2 };
+      const rows = [['① No retries', { ...base, retry: false, idem: false }], ['② Retries only', { ...base, retry: true, idem: false }], ['③ Retries + idempotency', { ...base, retry: true, idem: true }]]
+        .map(([name, c]) => [name, batchRun(c, seed)]);
+      $('cmp').tBodies[0].innerHTML = rows.map(([name, s], i) => `<tr class="${i === 2 ? 'best' : ''}">
+        <td>${name}</td><td class="${i === 0 ? '' : 'g'}">${(s.rate * 100).toFixed(1)}%</td><td>${s.failed}</td>
+        <td class="${s.dup ? 'r' : 'g'}">${s.dup}</td><td class="${s.ghost ? 'r' : 'g'}">${s.ghost}</td><td>${fmtMs(s.p95)}</td></tr>`).join('');
+      btn.disabled = false; btn.textContent = '▶ Run again';
+      window.dToast('Simulated 15,000 payments across 3 strategies');
+    }, 30);
+  });
+
+  readColors(); resize(); syncUI(); reset();
+  requestAnimationFrame(n => { last = n; loop(n); });
+})();
+</script>
+</body>
+</html>

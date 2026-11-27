@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en" data-theme="dark" data-accent="blue">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Text Sorter · Zero-shot Classifier</title>
+<meta name="description" content="Sort emails, tickets, reviews or notes into any categories you type, with no training data. A zero-shot NLI model runs in your browser.">
+<script src="../../assets/js/theme.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../assets/css/tokens.css">
+<link rel="stylesheet" href="../shared/ai.css">
+<link rel="icon" href="../../assets/img/favicon.svg" type="image/svg+xml">
+<style>
+.groups{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:14px}
+.group h3{font-size:15px;margin-bottom:10px;display:flex;align-items:center;gap:8px}
+.group h3 span{margin-left:auto;font-family:var(--mono);font-size:12px;color:var(--dim)}
+.item{padding:9px 0;border-top:1px solid var(--line);font-size:14px}
+.item small{display:block;font-family:var(--mono);font-size:11.5px;color:var(--dim);margin-top:2px}
+.group.review{border-color:color-mix(in srgb,var(--warm) 45%,transparent)}
+</style>
+</head>
+<body>
+<header class="top"><div class="wrap"><a href="../">← AI apps</a><span class="name">🗂️ Text Sorter</span><button class="theme" onclick="SMTheme.toggle()" aria-label="Toggle theme">◐</button></div></header>
+<main class="wrap">
+  <section class="hero">
+    <div class="eyebrow">NLP · zero-shot classification · on-device</div>
+    <h1>Sort any text into categories you invent.</h1>
+    <p>Type the labels you care about, paste one item per line (emails, tickets, reviews, notes) and a <b>natural-language-inference</b> model sorts them with no training data. Low-confidence items are flagged for review instead of guessed.</p>
+    <span class="privacy">🔒 runs on-device · nothing is uploaded</span>
+  </section>
+  <div class="row" style="margin-bottom:12px" id="presets"></div>
+  <div class="grid2">
+    <div class="panel"><h2>Labels <small>comma or newline separated</small></h2><textarea id="labels" style="min-height:110px"></textarea></div>
+    <div class="panel"><h2>Items <small id="cnt"></small></h2><textarea id="items" style="min-height:110px" placeholder="One item per line"></textarea></div>
+  </div>
+  <div class="row" style="margin-top:14px">
+    <select id="model" style="width:auto" aria-label="Model">
+      <option value="Xenova/nli-deberta-v3-xsmall">DeBERTa-v3 xsmall (more accurate, ~90 MB)</option>
+      <option value="Xenova/mobilebert-uncased-mnli">MobileBERT (fastest, ~25 MB)</option>
+    </select>
+    <button class="btn primary" id="go">Sort</button>
+    <button class="btn ghost" id="csv" disabled>⬇ CSV</button>
+    <div class="loader"><progress id="prog" value="0" max="1"></progress><span id="status">Model loads on first run, then it is cached</span></div>
+  </div>
+  <section class="groups" id="out" style="margin-top:18px"></section>
+  <div class="foot">Part of <a href="../">AI apps</a> by Sreevatsav Mourila · models: DeBERTa-v3 / MobileBERT NLI via transformers.js</div>
+</main>
+<script type="module">
+import { loadPipeline, $, esc, download } from '../shared/ai.js';
+import { parseLabels, parseItems, interpret, group, toCSV, PRESETS } from './lib.js';
+
+let clf, clfModel, last;
+$('#presets').innerHTML = Object.keys(PRESETS).map((k) => `<button class="btn ghost sm" data-p="${esc(k)}">${esc(k)}</button>`).join('');
+$('#presets').addEventListener('click', (e) => { const b = e.target.closest('[data-p]'); if (!b) return; const p = PRESETS[b.dataset.p]; $('#labels').value = p.labels; $('#items').value = p.items; count(); });
+const count = () => { $('#cnt').textContent = `${parseItems($('#items').value).length} items`; };
+$('#items').addEventListener('input', count);
+$('#labels').value = PRESETS['Support inbox'].labels; $('#items').value = PRESETS['Support inbox'].items; count();
+
+$('#go').addEventListener('click', async () => {
+  const labels = parseLabels($('#labels').value), items = parseItems($('#items').value);
+  if (labels.length < 2 || !items.length) { $('#status').textContent = 'Add at least 2 labels and 1 item.'; return; }
+  $('#go').disabled = true;
+  try {
+    const model = $('#model').value;
+    if (!clf || clfModel !== model) { clf = await loadPipeline('zero-shot-classification', model, { progressEl: $('#prog'), labelEl: $('#status') }); clfModel = model; }
+    const rows = [];
+    const t = performance.now();
+    for (let i = 0; i < items.length; i++) {
+      $('#status').textContent = `Classifying ${i + 1}/${items.length}…`;
+      rows.push(interpret(await clf(items[i], labels, { hypothesis_template: 'This text is about {}.' })));
+    }
+    last = { items, rows };
+    $('#status').textContent = `Sorted ${items.length} items in ${Math.round(performance.now() - t)} ms, on-device`;
+    render(group(items, rows));
+    $('#csv').disabled = false;
+  } catch (e) { $('#status').textContent = '⚠ ' + e.message; }
+  finally { $('#go').disabled = false; }
+});
+function render(groups) {
+  $('#out').innerHTML = [...groups.entries()].map(([label, list]) => `<div class="panel group ${label === 'Needs review' ? 'review' : ''}"><h3>${esc(label)}<span>${list.length}</span></h3>${list.map((x) => `<div class="item">${esc(x.text)}<small>${x.ranked.slice(0, 2).map((r) => `${esc(r.label)} ${(r.score * 100).toFixed(0)}%`).join(' · ')}</small></div>`).join('')}</div>`).join('');
+}
+$('#csv').addEventListener('click', () => download('sorted.csv', toCSV(last.items, last.rows), 'text/csv'));
+</script>
+</body>
+</html>

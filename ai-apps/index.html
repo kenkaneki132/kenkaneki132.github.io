@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en" data-theme="dark" data-accent="teal">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Apps · On-device</title>
+<meta name="description" content="Four everyday AI tools that run entirely in your browser: résumé matching, private transcription, object detection and zero-shot text sorting.">
+<script src="../assets/js/theme.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../assets/css/tokens.css">
+<link rel="stylesheet" href="shared/ai.css">
+<link rel="icon" href="../assets/img/favicon.svg" type="image/svg+xml">
+<style>
+.apps{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:18px;margin-top:8px}
+.app{display:flex;flex-direction:column;gap:10px;transition:transform .2s,border-color .2s}
+.app:hover{transform:translateY(-3px);border-color:var(--accent)}
+.app .em{font-size:34px}
+.app h3{font-size:19px}
+.app p{color:var(--text2);font-size:14.5px;flex:1}
+.meta{font-family:var(--mono);font-size:11.5px;color:var(--dim)}
+.how{margin-top:28px}
+.how ol{padding-left:20px;color:var(--text2);display:grid;gap:8px;font-size:15px}
+</style>
+</head>
+<body>
+<header class="top"><div class="wrap"><a href="../">← Portfolio</a><span class="name">AI Apps</span><button class="theme" onclick="SMTheme.toggle()" aria-label="Toggle theme">◐</button></div></header>
+<main class="wrap">
+  <section class="hero">
+    <div class="eyebrow">On-device ML · transformers.js · WebAssembly</div>
+    <h1>Useful AI that never leaves your browser.</h1>
+    <p>Four everyday tools built on open models that download once, cache, and run locally. No API keys, no server costs, no data collection.</p>
+    <span class="privacy">🔒 private by design</span>
+  </section>
+  <div class="apps">
+    <a class="panel app" href="jobfit/"><span class="em">🎯</span><h3>JobFit</h3><p>Match your résumé to a job description: requirement-by-requirement evidence, skill gaps and tailoring tips.</p><span class="meta">sentence embeddings · MiniLM-L6 · 23 MB</span></a>
+    <a class="panel app" href="voice-notes/"><span class="em">🎙️</span><h3>Voice Notes</h3><p>Record or upload audio and get a timestamped transcript, a summary, action items with due dates and a Markdown export.</p><span class="meta">speech recognition · Whisper · 40–250 MB</span></a>
+    <a class="panel app" href="lens/"><span class="em">🔍</span><h3>Lens</h3><p>Detect and count objects in photos or a webcam snapshot, describe the scene and export the boxes as CSV.</p><span class="meta">object detection · DETR ResNet-50 · 45 MB</span></a>
+    <a class="panel app" href="text-sorter/"><span class="em">🗂️</span><h3>Text Sorter</h3><p>Sort emails, tickets or reviews into categories you type, with no training. Uncertain items go to review.</p><span class="meta">zero-shot NLI · DeBERTa-v3 · 90 MB</span></a>
+  </div>
+  <section class="panel how">
+    <h2>How they work</h2>
+    <ol>
+      <li>The page loads <code>transformers.js</code> (pinned 3.8.1) and downloads ONNX model weights from the Hugging Face CDN on first use. The browser caches them, so later visits start instantly.</li>
+      <li>Inference runs in WebAssembly (or WebGPU when available) on your device. Inputs never touch a server.</li>
+      <li>All post-processing (matching, summarizing, NMS, confidence gating) lives in small pure <code>lib.js</code> modules covered by <b>33 unit tests</b> (<code>npm test</code>).</li>
+    </ol>
+  </section>
+  <div class="foot">Built by <a href="../">Sreevatsav Mourila</a></div>
+</main>
+</body>
+</html>

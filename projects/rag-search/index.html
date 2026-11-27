@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="en" data-theme="dark" data-accent="teal">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RAG + RBAC Search · Sreevatsav Mourila</title>
+<meta name="description" content="Retrieval-augmented search over an HR handbook with role-based access control, BM25 ranking and grounded, cited answers that run in your browser.">
+<script src="../../assets/js/theme.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../assets/css/tokens.css">
+<link rel="stylesheet" href="../../assets/css/demo.css">
+<link rel="icon" href="../../assets/img/favicon.svg" type="image/svg+xml">
+<style>
+.roles{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px}
+.role{display:flex;align-items:center;gap:10px;padding:10px 14px;border-radius:12px;border:1px solid var(--line2);background:var(--card);cursor:pointer;transition:all .2s;text-align:left}
+.role:hover{border-color:var(--accent)}
+.role.on{border-color:var(--accent);background:var(--soft)}
+.role .av{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font-size:16px;background:var(--card2)}
+.role b{display:block;font-size:14px}
+.role small{color:var(--muted);font-size:12px;font-family:var(--mono)}
+.ask{display:flex;gap:10px}
+.ask input{font-size:16px;padding:14px 16px;border-radius:12px}
+.examples{margin-top:12px}
+.grid2{display:grid;grid-template-columns:1.15fr 1fr;gap:18px;margin-top:20px;align-items:start}
+.answer{font-size:16px;line-height:1.75;color:var(--text)}
+.answer sup{font-family:var(--mono);font-size:11px;color:var(--accent);cursor:pointer;padding:0 2px}
+.answer .refuse{color:var(--muted)}
+.answer-meta{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+.withheld{margin-top:14px;padding:12px 14px;border-radius:12px;border:1px solid color-mix(in srgb,var(--warm) 40%,transparent);background:color-mix(in srgb,var(--warm) 8%,transparent);font-size:13.5px;color:var(--text2);display:flex;gap:10px}
+.steps{display:grid;gap:10px}
+.step{display:grid;grid-template-columns:28px 1fr auto;gap:10px;align-items:start;font-size:13.5px}
+.step .n{width:28px;height:28px;border-radius:8px;display:grid;place-items:center;background:var(--card2);border:1px solid var(--line2);font-family:var(--mono);font-size:12px;color:var(--accent)}
+.step b{display:block;font-size:14px}
+.step span{color:var(--muted)}
+.step code{font-family:var(--mono);font-size:12px;color:var(--text2);word-break:break-word}
+.step em{font-style:normal;font-family:var(--mono);font-size:11.5px;color:var(--dim);white-space:nowrap}
+.src{border:1px solid var(--line);border-radius:12px;padding:14px 16px;background:var(--card2);margin-top:10px;transition:border-color .3s}
+.src.flash{border-color:var(--accent)}
+.src-h{display:flex;gap:8px;align-items:center;font-size:13px;margin-bottom:6px;flex-wrap:wrap}
+.src-h b{font-family:var(--mono);color:var(--accent)}
+.src-h .sc{margin-left:auto;font-family:var(--mono);font-size:11.5px;color:var(--dim)}
+.src p{font-size:13.5px;color:var(--text2)}
+mark{background:color-mix(in srgb,var(--accent) 28%,transparent);color:var(--text);border-radius:3px;padding:0 2px}
+.bar{height:4px;border-radius:2px;background:var(--line2);margin-top:8px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--accent)}
+.docs{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+.doc{font-size:13px;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--card2);display:flex;justify-content:space-between;gap:8px;align-items:center}
+.doc.locked{opacity:.45}
+@media (max-width:900px){.grid2{grid-template-columns:1fr}}
+@media (max-width:520px){.ask{flex-direction:column}}
+</style>
+</head>
+<body>
+<header class="d-top"><div class="wrap">
+  <a class="d-back" href="../../#lab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M11 18l-6-6 6-6"/></svg>Portfolio</a>
+  <div class="d-title">🔎 RAG + RBAC Search</div>
+  <button class="d-theme" id="dTheme" aria-label="Toggle theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></button>
+</div></header>
+
+<main class="wrap">
+  <div class="d-hero">
+    <div class="eyebrow">Retrieval-augmented generation · access control</div>
+    <h1>Ask the HR handbook.<br><span style="color:var(--accent)">See only what you're allowed to.</span></h1>
+    <p>A RAG pipeline is only as safe as its retriever. Pick who you are, ask a question, and watch the pipeline <b>expand the query</b>, <b>rank chunks with BM25</b>, <b>drop anything your role can't see before it reaches the generator</b>, and produce a grounded answer with citations. If the answer isn't in your allowed documents, it says so instead of guessing.</p>
+    <div class="note"><b>Context</b><span>At Wibmo I built an HR assistant on AWS Bedrock, OpenSearch and S3 with role-based access control. This demo recreates the architecture in the browser using a fictional company handbook ("Northwind Labs"): BM25 stands in for vector search and an extractive answerer stands in for the LLM.</span></div>
+  </div>
+
+  <div class="roles" id="roles" role="radiogroup" aria-label="Choose your role"></div>
+  <form class="ask" id="askForm">
+    <input id="q" placeholder="Ask about leave, remote work, benefits, salary bands…" aria-label="Question" autocomplete="off">
+    <button class="btn primary" style="padding:14px 22px">Ask</button>
+  </form>
+  <div class="chips examples" id="examples"></div>
+
+  <div class="grid2">
+    <div>
+      <div class="panel"><h3>Answer <small id="ansMeta"></small></h3><div class="answer" id="answer"><span class="refuse">Ask a question to get started. Try the salary-band question as an Employee, then as HR.</span></div><div id="withheld"></div></div>
+      <div class="panel" style="margin-top:18px"><h3>Retrieved context <small>top-k = 3</small></h3><div id="sources"><p style="color:var(--dim);font-size:14px">Sources will appear here.</p></div></div>
+    </div>
+    <div>
+      <div class="panel"><h3>Pipeline trace</h3><div class="steps" id="steps"><p style="color:var(--dim);font-size:14px">Each stage of the pipeline is logged here.</p></div></div>
+      <div class="panel" style="margin-top:18px"><h3>Knowledge base <small id="kbMeta"></small></h3><div class="docs" id="docs"></div></div>
+    </div>
+  </div>
+
+  <details class="how panel">
+    <summary>How it's built</summary>
+    <div class="hw">
+      <p><b>Indexing:</b> each handbook document is split into paragraph-level chunks that inherit the document's <code>acl</code> (<code>all</code>, <code>manager</code>, <code>hr</code>). Chunks are tokenized, stop words are removed and words are lightly stemmed, then term and document frequencies are precomputed for <b>BM25</b> (<code>k1=1.4, b=0.75</code>).</p>
+      <p><b>Query:</b> the question is normalized and expanded with a small synonym map (e.g. <code>wfh → remote</code>, <code>pto → leave</code>), a cheap stand-in for embedding similarity.</p>
+      <p><b>Security:</b> the RBAC filter runs <b>after scoring but before the context is assembled</b>, so restricted text never reaches the generator. The UI only reports <em>how many</em> chunks were withheld and never their titles, because even titles can leak information. In production this was enforced server-side with OpenSearch document-level security, not in the client.</p>
+      <p><b>Grounding:</b> the answerer picks the highest-overlap sentences from the top chunks and cites them. Below a relevance threshold it refuses rather than hallucinating.</p>
+    </div>
+  </details>
+  <div class="d-foot">Built by <a href="../../">Sreevatsav Mourila</a> · Northwind Labs is fictional</div>
+</main>
+
+<script src="../../assets/js/demo.js"></script>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const esc = window.dEsc;
+
+  const ROLES = [
+    { id: 'employee', name: 'Priya', title: 'Employee', av: '🧑‍💻', can: ['all'] },
+    { id: 'manager', name: 'Marcus', title: 'Eng. Manager', av: '🧑‍💼', can: ['all', 'manager'] },
+    { id: 'hr', name: 'Dana', title: 'HR Admin', av: '🛡️', can: ['all', 'manager', 'hr'] },
+  ];
+  const ACL_LABEL = { all: ['info', 'All staff'], manager: ['warn', 'Managers'], hr: ['bad', 'HR only'] };
+
+  const DOCS = [
+    { id: 'leave', title: 'Leave & Time Off Policy', acl: 'all', text: [
+      'Full-time employees accrue 20 days of paid time off (PTO) per calendar year, credited monthly. Up to 5 unused days carry over to the next year; anything beyond that expires on January 31.',
+      'Parental leave is 16 weeks fully paid for the primary caregiver and 8 weeks fully paid for the secondary caregiver. It can be taken any time within 12 months of birth or adoption.',
+      'Sick leave is separate from PTO. Employees get 10 paid sick days per year, and a doctor\'s note is only required for absences longer than 3 consecutive days.',
+      'Northwind observes 11 company holidays per year. The holiday calendar is published in the HR portal each December.' ] },
+    { id: 'remote', title: 'Remote & Hybrid Work Guidelines', acl: 'all', text: [
+      'Northwind is hybrid-first. Teams are expected in the office on Tuesdays and Wednesdays; Mondays, Thursdays and Fridays are flexible and employees may work from home.',
+      'Employees may work fully remote for up to 4 weeks per year from another location within the same country, with manager approval recorded in the HR portal.',
+      'Working from another country requires approval from both HR and Legal because of tax and data-protection rules, and is limited to 2 weeks per year.' ] },
+    { id: 'benefits', title: 'Benefits Overview', acl: 'all', text: [
+      'Medical, dental and vision insurance coverage starts on the first day of employment. Northwind pays 90% of the premium for employees and 75% for dependents.',
+      'The 401(k) plan matches 100% of contributions up to 4% of base salary, vesting immediately.',
+      'Every employee receives an annual learning budget of $1,500 for courses, books, certifications and conferences.',
+      'A one-time home office stipend of $500 covers equipment such as monitors, chairs and keyboards. Submit receipts through the expense tool within 60 days of purchase for reimbursement.' ] },
+    { id: 'expenses', title: 'Travel & Expense Reimbursement', acl: 'all', text: [
+      'Business travel must be booked through the company travel portal. Economy class is standard for flights under 6 hours; premium economy is allowed for longer flights.',
+      'Meals during business travel are reimbursed up to $75 per day. Alcohol is not reimbursable except at approved client events.',
+      'Expense reports must be submitted within 30 days with itemized receipts. Reimbursement is paid with the next payroll cycle after approval.' ] },
+    { id: 'conduct', title: 'Code of Conduct', acl: 'all', text: [
+      'Northwind has zero tolerance for harassment or discrimination. Concerns can be reported to your manager, to HR, or anonymously through the ethics hotline.',
+      'Employees must disclose potential conflicts of interest, including outside employment or investments in competitors, to HR within 30 days.' ] },
+    { id: 'reviews', title: 'Performance Review Cycle', acl: 'all', text: [
+      'Performance reviews happen twice a year, in April and October. Each cycle includes a self-review, peer feedback from 2 to 4 colleagues, and a manager review.',
+      'Promotions are decided once a year during the October cycle. Ratings use a 5-point scale from "Needs improvement" to "Exceptional".' ] },
+    { id: 'onboarding', title: 'New Hire Onboarding', acl: 'all', text: [
+      'New hires receive their laptop on day one and complete security training within the first week. Each new hire is paired with an onboarding buddy for their first 90 days.',
+      'The probation period is 90 days, with a check-in conversation at 30, 60 and 90 days.' ] },
+    { id: 'mgr-overtime', title: 'Manager Guide: Overtime & Comp Time', acl: 'manager', text: [
+      'Managers approve overtime for non-exempt team members in the HR portal under Team → Timesheets before the end of the pay period. Overtime above 10 hours per week requires director sign-off.',
+      'Exempt employees do not receive overtime pay, but managers may grant up to 3 days of compensatory time off per quarter for sustained after-hours work such as launches or incidents.' ] },
+    { id: 'mgr-perf', title: 'Manager Guide: Performance Improvement Plans', acl: 'manager', text: [
+      'A performance improvement plan (PIP) lasts 60 days and must be drafted with an HR business partner before it is shared with the employee.',
+      'Managers must document weekly check-ins during a PIP. Outcomes are successful completion, extension by 30 days, or separation.' ] },
+    { id: 'mgr-hiring', title: 'Manager Guide: Hiring & Headcount', acl: 'manager', text: [
+      'Open headcount requests are submitted each quarter and approved by the department VP. Backfills for departures are pre-approved for 60 days.',
+      'Every interview loop includes at least one interviewer from outside the hiring team to reduce bias.' ] },
+    { id: 'hr-comp', title: 'Compensation Bands 2026', acl: 'hr', text: [
+      'Software Engineer L3 base salary band is $118,000 to $142,000. Software Engineer L4 base salary band is $145,000 to $178,000. Senior Engineer L5 base salary band is $175,000 to $215,000.',
+      'Annual merit increases are budgeted at 3.5% of payroll, with an additional 1% pool for promotions and equity adjustments.' ] },
+    { id: 'hr-investigations', title: 'Workplace Investigation Procedures', acl: 'hr', text: [
+      'Every harassment report triggers an investigation opened within 2 business days. Investigation files are confidential and stored in the restricted HR case system.',
+      'Interviews must be documented by two HR staff members, and findings are shared only with the people who need to know.' ] },
+    { id: 'hr-layoffs', title: 'Reduction-in-Force Playbook', acl: 'hr', text: [
+      'Severance is 4 weeks of base pay plus 1 additional week for each year of service, with COBRA premiums covered for 3 months.',
+      'Reduction-in-force planning documents are restricted to HR leadership and Legal until the announcement date.' ] },
+  ];
+
+  /* ---------- text processing ---------- */
+  const STOP = new Set('a an the of to in on for and or is are was were be been do does did i me my we our you your it its this that these those with by at from as can how what when where which who whom will would should could may might much many any up about into than then there their them they he she his her if not no so too very just get got have has had per each also only'.split(' '));
+  const stem = w => w.length > 4 ? w.replace(/(ing|edly|ed|ies|es|s)$/, m => m === 'ies' ? 'y' : '') : w;
+  const tok = s => (s.toLowerCase().match(/[a-z0-9$%.]+/g) || []).map(w => w.replace(/^[.]+|[.]+$/g, '')).filter(w => w && !STOP.has(w)).map(stem);
+  const SYN = {
+    wfh: ['remote', 'home'], remote: ['home', 'hybrid'], vacation: ['leave', 'pto', 'time', 'off'], pto: ['leave', 'time', 'off'], holiday: ['holiday', 'leave'],
+    maternity: ['parental'], paternity: ['parental'], baby: ['parental', 'birth'], salary: ['band', 'base', 'compensation', 'pay'], pay: ['salary', 'compensation'], comp: ['compensation'],
+    raise: ['merit', 'increase'], promotion: ['promotion', 'review'], fire: ['separation', 'pip'], layoff: ['severance', 'reduction'], laid: ['severance', 'reduction'],
+    insurance: ['medical', 'dental'], health: ['medical', 'insurance'], '401k': ['401(k)', 'match'], retirement: ['401(k)', 'match'], reimburse: ['reimburs', 'expense'],
+    sick: ['sick', 'doctor'], overtime: ['overtime', 'timesheet'], desk: ['office', 'equipment'], monitor: ['equipment', 'office'], laptop: ['laptop', 'equipment'],
+    l4: ['l4', 'engineer', 'band'], abroad: ['country'], travel: ['travel', 'flight'],
+  };
+
+  // index
+  const CHUNKS = [];
+  DOCS.forEach(d => d.text.forEach((t, i) => CHUNKS.push({ id: `${d.id}#${i + 1}`, doc: d, text: t, toks: tok(d.title + ' ' + t) })));
+  const df = new Map(); let avgdl = 0;
+  CHUNKS.forEach(c => { avgdl += c.toks.length; c.tf = new Map(); c.toks.forEach(w => c.tf.set(w, (c.tf.get(w) || 0) + 1)); new Set(c.toks).forEach(w => df.set(w, (df.get(w) || 0) + 1)); });
+  avgdl /= CHUNKS.length;
+  const NC = CHUNKS.length, K1 = 1.4, B = .75;
+  const idf = w => Math.log(1 + (NC - (df.get(w) || 0) + .5) / ((df.get(w) || 0) + .5));
+  const bm25 = (c, q) => q.reduce((s, { w, wt }) => { const f = c.tf.get(w) || 0; return f ? s + wt * idf(w) * (f * (K1 + 1)) / (f + K1 * (1 - B + B * c.toks.length / avgdl)) : s; }, 0);
+
+  /* ---------- UI ---------- */
+  let role = ROLES[0];
+  $('roles').innerHTML = ROLES.map((r, i) => `<button class="role${i === 0 ? ' on' : ''}" role="radio" aria-checked="${i === 0}" data-r="${r.id}"><span class="av">${r.av}</span><span><b>${r.name} · ${r.title}</b><small>access: ${r.can.join(' + ')}</small></span></button>`).join('');
+  $('roles').addEventListener('click', e => {
+    const b = e.target.closest('.role'); if (!b) return;
+    role = ROLES.find(r => r.id === b.dataset.r);
+    [...$('roles').children].forEach(x => { const on = x === b; x.classList.toggle('on', on); x.setAttribute('aria-checked', on); });
+    renderDocs(); if ($('q').value.trim()) ask($('q').value);
+  });
+  const EX = ['How many weeks of parental leave do I get?', 'Can I work from home on Fridays?', 'What is the salary band for an L4 engineer?', 'How do I approve overtime for my team?', 'What is the home office equipment reimbursement?', 'How much severance is paid in a layoff?', 'When are performance reviews?', 'What is the CEO\'s favorite pizza?'];
+  $('examples').innerHTML = EX.map(q => `<button class="chip">${esc(q)}</button>`).join('');
+  $('examples').addEventListener('click', e => { const b = e.target.closest('.chip'); if (b) { $('q').value = b.textContent; ask(b.textContent); } });
+  $('askForm').addEventListener('submit', e => { e.preventDefault(); ask($('q').value); });
+
+  function renderDocs() {
+    const vis = DOCS.filter(d => role.can.includes(d.acl)).length;
+    $('kbMeta').textContent = `${vis}/${DOCS.length} docs · ${NC} chunks`;
+    $('docs').innerHTML = DOCS.map(d => {
+      const ok = role.can.includes(d.acl), [c, l] = ACL_LABEL[d.acl];
+      return `<div class="doc${ok ? '' : ' locked'}"><span>${ok ? '' : '🔒 '}${ok ? esc(d.title) : 'Restricted document'}</span><span class="pill-s ${c}">${l}</span></div>`;
+    }).join('');
+  }
+
+  const highlight = (text, qset) => esc(text).replace(/[A-Za-z0-9$%()]+/g, w => qset.has(stem(w.toLowerCase().replace(/[()]/g, ''))) || qset.has(w.toLowerCase()) ? `<mark>${w}</mark>` : w);
+
+  function ask(raw) {
+    const q = raw.trim(); if (!q) return;
+    const t0 = performance.now();
+    // 1 normalize + expand
+    const base = tok(q);
+    const exp = [];
+    base.forEach(w => (SYN[w] || []).forEach(s => { const st = stem(s.toLowerCase()); if (!base.includes(st) && !exp.includes(st)) exp.push(st); }));
+    const qterms = [...base.map(w => ({ w, wt: 1 })), ...exp.map(w => ({ w, wt: .6 }))];
+    const qset = new Set(qterms.map(x => x.w));
+    // 2 score
+    const scored = CHUNKS.map(c => ({ c, s: bm25(c, qterms) })).filter(x => x.s > 0).sort((a, b) => b.s - a.s);
+    // 3 rbac
+    const allowed = scored.filter(x => role.can.includes(x.c.doc.acl));
+    const withheld = scored.slice(0, 6).filter(x => !role.can.includes(x.c.doc.acl)).length;
+    // 4 top-k
+    const top = allowed.slice(0, 3);
+    const THRESH = 3.2;
+    const wts = new Map(qterms.map(x => [x.w, x.wt]));
+    const coverage = top.length ? base.filter(w => top[0].c.tf.has(w) || (SYN[w] || []).some(s => top[0].c.tf.has(stem(s.toLowerCase())))).length / Math.max(base.length, 1) : 0;
+    const grounded = top.length && top[0].s >= THRESH && coverage >= .5;
+    // 5 answer: best sentences
+    let answer;
+    if (grounded) {
+      const sents = [];
+      top.forEach((x, i) => x.c.text.split(/(?<=[.!?])\s+/).forEach(s => {
+        const uniq = [...new Set(tok(s))].filter(w => qset.has(w));
+        const ov = uniq.reduce((a, w) => a + idf(w) * wts.get(w), 0);
+        if (ov) sents.push({ s, ov: ov * (1 - i * .15), ref: i + 1 });
+      }));
+      sents.sort((a, b) => b.ov - a.ov);
+      const pick = sents.slice(0, 1);
+      if (sents[1] && (sents[1].ref === sents[0].ref ? sents[1].ov >= sents[0].ov * .5 : sents[1].ov >= sents[0].ov * .8)) pick.push(sents[1]);
+      answer = pick.map(p => `${highlight(p.s, qset)}<sup data-ref="${p.ref}" title="Source ${p.ref}">[${p.ref}]</sup>`).join(' ');
+    } else {
+      answer = `<span class="refuse">I couldn't find this in the documents available to <b>${role.title}s</b>, so I won't guess.${withheld ? ' Some relevant content exists but is restricted for your role. Contact HR if you need access.' : ''}</span>`;
+    }
+    const ms = (performance.now() - t0).toFixed(1);
+
+    $('answer').innerHTML = answer;
+    $('ansMeta').innerHTML = grounded ? `<span class="pill-s ok">grounded</span>` : `<span class="pill-s warn">refused · low relevance</span>`;
+    $('withheld').innerHTML = withheld ? `<div class="withheld">🔒<span><b>${withheld} relevant chunk${withheld > 1 ? 's were' : ' was'} withheld</b> by the access policy for <b>${role.title}</b>. Their content and titles were never sent to the generator.</span></div>` : '';
+    const max = top[0] ? top[0].s : 1;
+    $('sources').innerHTML = top.length ? top.map((x, i) => {
+      const [c, l] = ACL_LABEL[x.c.doc.acl];
+      return `<div class="src" id="src${i + 1}"><div class="src-h"><b>[${i + 1}]</b>${esc(x.c.doc.title)} <span class="pill-s ${c}">${l}</span><span class="sc">bm25 ${x.s.toFixed(2)}</span></div><p>${highlight(x.c.text, qset)}</p><div class="bar"><i style="width:${(x.s / max * 100).toFixed(0)}%"></i></div></div>`;
+    }).join('') : '<p style="color:var(--dim);font-size:14px">No allowed chunks matched.</p>';
+    const step = (n, title, detail, meta) => `<div class="step"><span class="n">${n}</span><div><b>${title}</b><span>${detail}</span></div><em>${meta || ''}</em></div>`;
+    $('steps').innerHTML = [
+      step(1, 'Normalize &amp; expand query', `<code>[${base.map(esc).join(', ')}]</code>${exp.length ? ` + synonyms <code>[${exp.map(esc).join(', ')}]</code>` : ''}`, `${qterms.length} terms`),
+      step(2, 'BM25 retrieval', `Scored ${NC} chunks · ${scored.length} matched`, 'k1=1.4 b=.75'),
+      step(3, 'RBAC filter', `Role <code>${role.id}</code> → ${role.can.map(a => `<code>${a}</code>`).join(' ')} · <b style="color:${withheld ? 'var(--warm)' : 'var(--ok)'}">${scored.length - allowed.length} removed</b>`, 'pre-generation'),
+      step(4, 'Assemble context', `Top ${top.length} allowed chunks${top[0] ? `, best score ${top[0].s.toFixed(2)}` : ''}`, 'k=3'),
+      step(5, grounded ? 'Generate grounded answer' : 'Refuse (below threshold)', grounded ? 'Extractive answer with inline citations' : `Best score ${top[0] ? top[0].s.toFixed(2) : 0} (min ${THRESH}), term coverage ${Math.round(coverage * 100)}% (min 50%): no hallucination`, `${ms}ms`),
+    ].join('');
+  }
+  $('answer').addEventListener('click', e => {
+    const s = e.target.closest('sup'); if (!s) return;
+    const el = $('src' + s.dataset.ref); if (!el) return;
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1200);
+  });
+  renderDocs();
+})();
+</script>
+</body>
+</html>

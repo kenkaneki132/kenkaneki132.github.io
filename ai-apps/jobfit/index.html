@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en" data-theme="dark" data-accent="teal">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JobFit · Résumé ↔ Job Matcher</title>
+<meta name="description" content="Compare your résumé with a job description using an on-device embedding model. Semantic requirement matching, skill-gap report, and tailoring tips. Nothing leaves your browser.">
+<script src="../../assets/js/theme.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../assets/css/tokens.css">
+<link rel="stylesheet" href="../shared/ai.css">
+<link rel="icon" href="../../assets/img/favicon.svg" type="image/svg+xml">
+<style>
+.score-wrap{display:flex;gap:24px;align-items:center;flex-wrap:wrap}
+.ring{--p:0;width:130px;height:130px;border-radius:50%;background:conic-gradient(var(--accent) calc(var(--p)*1%),var(--line2) 0);display:grid;place-items:center;flex:none;transition:--p 1s}
+.ring>div{width:104px;height:104px;border-radius:50%;background:var(--card);display:grid;place-items:center;text-align:center}
+.ring b{font-size:34px;letter-spacing:-.03em;line-height:1}
+.ring small{font-size:11px;color:var(--muted);font-family:var(--mono)}
+.bars{display:grid;gap:10px;flex:1;min-width:220px}
+.bar{display:grid;grid-template-columns:150px 1fr 48px;gap:10px;align-items:center;font-size:13.5px}
+.bar span{height:8px;border-radius:6px;background:var(--line2);overflow:hidden}
+.bar span i{display:block;height:100%;background:linear-gradient(90deg,var(--accent),var(--accent2))}
+.bar em{font-style:normal;font-family:var(--mono);font-size:12.5px;text-align:right}
+table{width:100%;border-collapse:collapse;font-size:13.5px}
+th{text-align:left;color:var(--muted);font-weight:500;font-size:12px;padding:8px;border-bottom:1px solid var(--line)}
+td{padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+td.s{font-family:var(--mono);white-space:nowrap}
+td .ev{color:var(--text2)}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px}
+ul.tips{display:grid;gap:8px;padding-left:18px;color:var(--text2);font-size:14.5px}
+</style>
+</head>
+<body>
+<header class="top"><div class="wrap"><a href="../">← AI apps</a><span class="name">🎯 JobFit</span><button class="theme" onclick="SMTheme.toggle()" aria-label="Toggle theme">◐</button></div></header>
+<main class="wrap">
+  <section class="hero">
+    <div class="eyebrow">Semantic search · embeddings · career</div>
+    <h1>How well does your résumé fit this job?</h1>
+    <p>Paste a job description and your résumé. A sentence-embedding model (<b>all-MiniLM-L6-v2</b>) matches every requirement to your strongest bullet, a skill parser finds keyword gaps, and you get concrete tailoring tips.</p>
+    <span class="privacy">🔒 runs on-device · nothing is uploaded</span>
+  </section>
+
+  <div class="grid2">
+    <div class="panel"><h2>Job description <small id="jdCount"></small></h2><textarea id="jd" placeholder="Paste the job posting…"></textarea></div>
+    <div class="panel"><h2>Your résumé <small id="cvCount"></small></h2><textarea id="cv" placeholder="Paste your résumé text…"></textarea></div>
+  </div>
+  <div class="row" style="margin-top:16px">
+    <button class="btn primary" id="go">Analyze fit</button>
+    <button class="btn ghost" id="sample">Load example</button>
+    <div class="loader"><progress id="prog" value="0" max="1"></progress><span id="status">Model loads on first analysis (~23 MB)</span></div>
+  </div>
+
+  <section id="out" hidden style="margin-top:22px;display:grid;gap:18px">
+    <div class="panel">
+      <div class="score-wrap">
+        <div class="ring" id="ring"><div><b id="score">0</b><small>fit score</small></div></div>
+        <div class="bars">
+          <div style="font-weight:600;font-size:18px" id="verdict"></div>
+          <div class="bar">Requirement coverage<span><i id="bSem"></i></span><em id="vSem"></em></div>
+          <div class="bar">Skill keywords<span><i id="bSkill"></i></span><em id="vSkill"></em></div>
+        </div>
+      </div>
+    </div>
+    <div class="grid2">
+      <div class="panel"><h2>Skills</h2>
+        <p style="font-size:13px;color:var(--muted);margin-bottom:8px">Matched</p><div class="chips" id="matched"></div>
+        <p style="font-size:13px;color:var(--muted);margin:14px 0 8px">Missing from your résumé</p><div class="chips" id="missing"></div>
+        <p style="font-size:13px;color:var(--muted);margin:14px 0 8px">Extra (not asked for)</p><div class="chips" id="extra"></div>
+      </div>
+      <div class="panel"><h2>Tailoring tips</h2><ul class="tips" id="tips"></ul></div>
+    </div>
+    <div class="panel"><h2>Requirement → best evidence <small>cosine similarity</small></h2>
+      <div style="overflow-x:auto"><table><thead><tr><th>Requirement</th><th>Your strongest matching line</th><th>Match</th></tr></thead><tbody id="rows"></tbody></table></div>
+    </div>
+  </section>
+  <div class="foot">Part of <a href="../">AI apps</a> by Sreevatsav Mourila · model: Xenova/all-MiniLM-L6-v2 via transformers.js</div>
+</main>
+
+<script type="module">
+import { loadPipeline, $, esc } from '../shared/ai.js';
+import { extractSkills, splitLines, matchRequirements, scoreFit, verdict, suggestions } from './lib.js';
+
+const SAMPLE_JD = `Backend Software Engineer, Payments
+We are looking for an engineer to build reliable payment services.
+- 3+ years building RESTful microservices in Java or Go
+- Experience with Kafka and Redis in high-throughput systems
+- Deploy and operate services on AWS with Docker and Kubernetes
+- Design idempotent APIs and handle retries safely
+- Write unit tests and participate in code reviews
+- Bonus: experience integrating LLM features or RAG pipelines`;
+const SAMPLE_CV = `Software Engineer, Wibmo (PayU), 2023-2025
+- Designed secure, high-throughput RESTful microservices for payment workflows processing millions of transactions
+- Launched a Redis-backed UPI payment service, improving transaction reliability by 40%
+- Built an MPGS integration layer in Java Spring Boot, improving processing efficiency by 35%
+- Partnered with external teams on production deployments and code reviews
+- Built a RAG HR assistant on AWS Bedrock, OpenSearch and S3 with role-based access control
+Skills: Python, Java, Go, TypeScript, Spring Boot, Docker, Jenkins, Git, SQL`;
+
+let embed;
+const count = (el, out) => { const n = el.value.trim().split(/\s+/).filter(Boolean).length; out.textContent = n ? `${n} words` : ''; };
+$('#jd').addEventListener('input', () => count($('#jd'), $('#jdCount')));
+$('#cv').addEventListener('input', () => count($('#cv'), $('#cvCount')));
+$('#sample').addEventListener('click', () => { $('#jd').value = SAMPLE_JD; $('#cv').value = SAMPLE_CV; count($('#jd'), $('#jdCount')); count($('#cv'), $('#cvCount')); });
+
+async function vectors(lines) {
+  const out = await embed(lines, { pooling: 'mean', normalize: true });
+  return out.tolist();
+}
+
+$('#go').addEventListener('click', async () => {
+  const jd = $('#jd').value.trim(), cv = $('#cv').value.trim();
+  if (!jd || !cv) { $('#status').textContent = 'Paste both a job description and a résumé first.'; return; }
+  const btn = $('#go'); btn.disabled = true; btn.textContent = 'Analyzing…';
+  try {
+    embed ??= await loadPipeline('feature-extraction', 'Xenova/all-MiniLM-L6-v2', { progressEl: $('#prog'), labelEl: $('#status') });
+    const jdLines = splitLines(jd), cvLines = splitLines(cv);
+    if (!jdLines.length || !cvLines.length) throw new Error('Could not find enough full lines. Use bullets or sentences.');
+    const t0 = performance.now();
+    const [jdVecs, cvVecs] = [await vectors(jdLines), await vectors(cvLines)];
+    const matches = matchRequirements(jdLines, jdVecs, cvLines, cvVecs);
+    const fit = scoreFit(matches, extractSkills(jd), extractSkills(cv));
+    render(matches, fit);
+    $('#status').textContent = `Analyzed ${jdLines.length} requirements × ${cvLines.length} résumé lines in ${Math.round(performance.now() - t0)} ms, on-device`;
+  } catch (e) {
+    $('#status').textContent = '⚠ ' + e.message;
+  } finally {
+    btn.disabled = false; btn.textContent = 'Analyze fit';
+  }
+});
+
+function render(matches, fit) {
+  $('#out').hidden = false;
+  $('#ring').style.setProperty('--p', fit.score);
+  $('#score').textContent = fit.score;
+  const v = verdict(fit.score);
+  $('#verdict').innerHTML = `<span style="color:var(--${v.tone})">${esc(v.label)}</span>`;
+  $('#bSem').style.width = `${fit.semantic * 100}%`; $('#vSem').textContent = `${Math.round(fit.semantic * 100)}%`;
+  $('#bSkill').style.width = `${fit.skillCoverage * 100}%`; $('#vSkill').textContent = `${Math.round(fit.skillCoverage * 100)}%`;
+  const chips = (arr, cls) => arr.length ? arr.map((s) => `<span class="chip ${cls}">${esc(s)}</span>`).join('') : '<span class="empty">none</span>';
+  $('#matched').innerHTML = chips(fit.matched, 'ok');
+  $('#missing').innerHTML = chips(fit.missing, 'bad');
+  $('#extra').innerHTML = chips(fit.extra, '');
+  $('#tips').innerHTML = suggestions(matches, fit).map((t) => `<li>${esc(t)}</li>`).join('');
+  const color = (s) => (s >= 0.66 ? 'var(--ok)' : s >= 0.33 ? 'var(--warm)' : 'var(--bad)');
+  $('#rows').innerHTML = [...matches].sort((a, b) => b.strength - a.strength).map((m) =>
+    `<tr><td>${esc(m.requirement)}</td><td class="ev">${esc(m.evidence || '—')}</td><td class="s"><span class="dot" style="background:${color(m.strength)}"></span>${m.similarity.toFixed(2)}</td></tr>`).join('');
+  $('#out').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,10 @@
+{
+  "name": "sreevatsav-portfolio",
+  "private": true,
+  "type": "module",
+  "description": "Static portfolio site. No build step; the only script runs the site integrity tests.",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "test": "node --test tests/site.test.mjs"
+  }
+}

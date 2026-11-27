@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en" data-theme="dark" data-accent="amber">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lens · On-device Object Detection</title>
+<meta name="description" content="Detect objects in your photos or webcam with a DETR model that runs entirely in the browser. Boxes, counts, a scene description and CSV export.">
+<script src="../../assets/js/theme.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../assets/css/tokens.css">
+<link rel="stylesheet" href="../shared/ai.css">
+<link rel="icon" href="../../assets/img/favicon.svg" type="image/svg+xml">
+<style>
+.stage{position:relative;border-radius:14px;overflow:hidden;background:var(--bg2);border:1px solid var(--line);min-height:240px;display:grid;place-items:center}
+.stage img,.stage video{max-width:100%;max-height:70vh;display:block}
+.stage canvas{position:absolute;pointer-events:none}
+.side{display:grid;gap:14px;align-content:start}
+.lay{display:grid;grid-template-columns:1.6fr 1fr;gap:18px}
+.lay>*{min-width:0}
+.list{display:grid;gap:6px;font-size:14px}
+.list div{display:flex;align-items:center;gap:8px}
+.list i{width:12px;height:12px;border-radius:3px;flex:none}
+.list b{margin-left:auto;font-family:var(--mono);font-weight:500}
+@media (max-width:860px){.lay{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header class="top"><div class="wrap"><a href="../">← AI apps</a><span class="name">🔍 Lens</span><button class="theme" onclick="SMTheme.toggle()" aria-label="Toggle theme">◐</button></div></header>
+<main class="wrap">
+  <section class="hero">
+    <div class="eyebrow">Computer vision · DETR · on-device</div>
+    <h1>Point it at anything.</h1>
+    <p>Drop a photo (or use your webcam) and a <b>DETR ResNet-50</b> detector finds and labels the 80 COCO object classes, including people, pets, vehicles, food and furniture. Then it counts them and describes the scene.</p>
+    <span class="privacy">🔒 images are processed locally · nothing is uploaded</span>
+  </section>
+  <div class="lay">
+    <div class="panel">
+      <div class="row" style="margin-bottom:12px">
+        <label class="btn primary sm" for="file" style="margin:0">Choose image</label><input type="file" id="file" accept="image/*" hidden>
+        <button class="btn ghost sm" id="sample">Sample photo</button>
+        <button class="btn ghost sm" id="cam">📷 Webcam snapshot</button>
+      </div>
+      <div class="stage" id="stage"><span class="empty">Drop an image here</span></div>
+      <div class="loader"><progress id="prog" value="0" max="1"></progress><span id="status">Model (~45 MB) loads on first use</span></div>
+    </div>
+    <div class="side">
+      <div class="panel"><h2>Scene</h2><p id="desc" class="empty">Nothing analyzed yet.</p></div>
+      <div class="panel"><h2>Objects <small id="n"></small></h2>
+        <div class="range" style="margin-bottom:10px"><label for="thr">Confidence ≥ <b id="thrV">0.70</b></label><input type="range" id="thr" min="0.3" max="0.95" step="0.05" value="0.7"></div>
+        <div class="list" id="list"></div>
+        <button class="btn ghost sm" id="csv" style="margin-top:12px" disabled>⬇ Export CSV</button>
+      </div>
+    </div>
+  </div>
+  <div class="foot">Part of <a href="../">AI apps</a> by Sreevatsav Mourila · model: Xenova/detr-resnet-50 via transformers.js</div>
+</main>
+
+<script type="module">
+import { loadPipeline, $, esc, download } from '../shared/ai.js';
+import { clean, countLabels, describe, labelColor, scaleBox, toCSV } from './lib.js';
+
+const SAMPLE = 'https://huggingface.co/datasets/Xenova/transformers.js-docs/resolve/main/cats.jpg';
+let detector, raw = [], imgEl, natural;
+
+async function analyze(src) {
+  const stage = $('#stage');
+  stage.innerHTML = '';
+  imgEl = new Image();
+  imgEl.crossOrigin = 'anonymous';
+  imgEl.src = src;
+  await imgEl.decode();
+  natural = { width: imgEl.naturalWidth, height: imgEl.naturalHeight };
+  stage.appendChild(imgEl);
+  detector ??= await loadPipeline('object-detection', 'Xenova/detr-resnet-50', { progressEl: $('#prog'), labelEl: $('#status') });
+  $('#status').textContent = 'Detecting…';
+  const t = performance.now();
+  raw = await detector(src, { threshold: 0.3, percentage: false });
+  $('#status').textContent = `Detected in ${Math.round(performance.now() - t)} ms, on-device`;
+  draw();
+}
+
+function draw() {
+  if (!imgEl) return;
+  const thr = +$('#thr').value;
+  $('#thrV').textContent = thr.toFixed(2);
+  const dets = clean(raw, { threshold: thr });
+  $('#stage').querySelector('canvas')?.remove();
+  const c = document.createElement('canvas');
+  const disp = { width: imgEl.clientWidth, height: imgEl.clientHeight };
+  c.width = disp.width; c.height = disp.height;
+  c.style.left = `${imgEl.offsetLeft}px`; c.style.top = `${imgEl.offsetTop}px`;
+  const ctx = c.getContext('2d');
+  ctx.font = '600 13px Space Grotesk, sans-serif';
+  for (const d of dets) {
+    const { x, y, w, h } = scaleBox(d.box, natural, disp);
+    const col = labelColor(d.label);
+    ctx.strokeStyle = col; ctx.lineWidth = 2.5; ctx.strokeRect(x, y, w, h);
+    const tag = `${d.label} ${(d.score * 100).toFixed(0)}%`;
+    const tw = ctx.measureText(tag).width + 10;
+    ctx.fillStyle = col; ctx.fillRect(x, Math.max(0, y - 20), tw, 20);
+    ctx.fillStyle = '#111'; ctx.fillText(tag, x + 5, Math.max(14, y - 6));
+  }
+  $('#stage').appendChild(c);
+  const counts = countLabels(dets);
+  $('#desc').textContent = describe(counts); $('#desc').className = '';
+  $('#n').textContent = `${dets.length} found`;
+  $('#list').innerHTML = counts.map((k) => `<div><i style="background:${labelColor(k.label)}"></i>${esc(k.label)}<b>×${k.count}</b></div>`).join('') || '<span class="empty">None above threshold.</span>';
+  $('#csv').disabled = !dets.length;
+  $('#csv').onclick = () => download('detections.csv', toCSV(dets), 'text/csv');
+}
+
+$('#thr').addEventListener('input', draw);
+addEventListener('resize', draw);
+$('#file').addEventListener('change', (e) => e.target.files[0] && analyze(URL.createObjectURL(e.target.files[0])).catch(fail));
+$('#sample').addEventListener('click', () => analyze(SAMPLE).catch(fail));
+const stage = $('#stage');
+stage.addEventListener('dragover', (e) => e.preventDefault());
+stage.addEventListener('drop', (e) => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f?.type.startsWith('image/')) analyze(URL.createObjectURL(f)).catch(fail); });
+$('#cam').addEventListener('click', async () => {
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+    const v = document.createElement('video'); v.srcObject = stream; await v.play();
+    await new Promise((r) => setTimeout(r, 400));
+    const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight;
+    c.getContext('2d').drawImage(v, 0, 0); stream.getTracks().forEach((t) => t.stop());
+    analyze(c.toDataURL('image/jpeg', 0.92)).catch(fail);
+  } catch (e) { fail(e); }
+});
+function fail(e) { $('#status').textContent = '⚠ ' + e.message; }
+</script>
+</body>
+</html>
