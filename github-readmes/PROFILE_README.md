@@ -9,7 +9,7 @@
 **Software engineer building multi-agent LLM systems and high-throughput payment infrastructure.**
 MS CS @ Arizona State University (GPA 4.00) · previously 2.5 years at Wibmo (PayU Digital Labs).
 
-[🌐 Portfolio](PORTFOLIO_URL) · [💼 LinkedIn](https://www.linkedin.com/in/sreevatsav-mourila) · [✉️ Email](mailto:sreevatsavmourila2@gmail.com)
+[🌐 Portfolio](PORTFOLIO_URL) · [💼 LinkedIn](https://www.linkedin.com/in/sreevatsav-mourila-704905210/) · [✉️ Email](mailto:sreevatsavmourila2@gmail.com)
 
 ---
 

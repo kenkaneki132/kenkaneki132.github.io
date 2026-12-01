@@ -8,7 +8,7 @@
   const GH_USER = 'kenkaneki132';
   const LINKS = {
     github: 'https://github.com/' + GH_USER,
-    linkedin: 'https://www.linkedin.com/in/sreevatsav-mourila',
+    linkedin: 'https://www.linkedin.com/in/sreevatsav-mourila-704905210/',
     resume: 'Sreevatsav_Mourila_Resume.pdf',
   };
   const DEMOS = {
